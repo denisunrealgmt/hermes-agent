@@ -119,6 +119,11 @@ const MAX_RECENT_IDS = 50;
 
 let sock = null;
 let connectionState = 'disconnected';
+// Last QR string received from Baileys, kept in memory so the
+// control-plane can fetch it via GET /qr and render it in the dashboard.
+// Cleared when the connection successfully opens.
+let lastQr = null;
+let lastQrAt = 0;
 
 async function startSocket() {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
@@ -147,6 +152,8 @@ async function startSocket() {
     const { connection, lastDisconnect, qr } = update;
 
     if (qr) {
+      lastQr = qr;
+      lastQrAt = Date.now();
       console.log('\n📱 Scan this QR code with WhatsApp on your phone:\n');
       qrcode.generate(qr, { small: true });
       console.log('\nWaiting for scan...\n');
@@ -170,6 +177,7 @@ async function startSocket() {
       }
     } else if (connection === 'open') {
       connectionState = 'connected';
+      lastQr = null;
       console.log('✅ WhatsApp connected!');
       if (PAIR_ONLY) {
         console.log('✅ Pairing complete. Credentials saved.');
@@ -595,6 +603,27 @@ app.get('/health', (req, res) => {
     queueLength: messageQueue.length,
     uptime: process.uptime(),
   });
+});
+
+// QR + connection status — used by the control-plane / dashboard to
+// drive the WhatsApp pairing UX. Returns one of:
+//   { status: 'connected', phone }
+//   { status: 'waiting_for_scan', qr }
+//   { status: 'starting' }
+// The control-plane translates these to the shape the dashboard renders.
+app.get('/qr', (req, res) => {
+  if (connectionState === 'connected') {
+    // sock.user.id has the form "<phone>:<device>@s.whatsapp.net"
+    // — strip both the device suffix and the JID suffix to expose
+    // a plain international-format phone number (no leading '+').
+    const rawId = sock?.user?.id || '';
+    const phone = rawId.replace(/:.*$/, '').replace(/@.*$/, '');
+    return res.json({ status: 'connected', phone });
+  }
+  if (lastQr) {
+    return res.json({ status: 'waiting_for_scan', qr: lastQr, qrAge: Date.now() - lastQrAt });
+  }
+  return res.json({ status: 'starting' });
 });
 
 // Start
