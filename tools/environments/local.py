@@ -100,6 +100,27 @@ def _build_provider_env_blocklist() -> frozenset:
         "MODAL_TOKEN_ID",
         "MODAL_TOKEN_SECRET",
         "DAYTONA_API_KEY",
+        # ── FieldAI / Le Terrain operator-managed secrets ──────────────────
+        # Multi-tenant SaaS: a tenant's agent must NEVER see these. The
+        # service-role key bypasses Supabase RLS and reads every tenant's
+        # data; INTERNAL_API_KEY bypasses control-plane tenant auth; the
+        # LLM keys are an operator billing risk if exfiltrated. Phase B of
+        # the security hardening removes them from the agent's parent env
+        # entirely (uid drop + Docker secrets); this list is the
+        # defense-in-depth fallback so a `terminal()` subprocess cannot
+        # `env | grep ...` them out even if a regression re-introduces
+        # them upstream.
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_ANON_KEY",
+        "SUPABASE_JWT_SECRET",
+        "INTERNAL_API_KEY",
+        "HERMES_API_KEY",
+        "KIMI_API_KEY",
+        "COMPOSIO_API_KEY",
+        "INTEGRATIONS_MCP_TENANT_TOKEN_SECRET",
+        "RESEND_API_KEY",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
     })
     return frozenset(blocked)
 
