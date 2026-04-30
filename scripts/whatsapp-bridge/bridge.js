@@ -373,19 +373,29 @@ const app = express();
 app.use(express.json());
 
 // Host-header validation — defends against DNS rebinding.
-// The bridge binds loopback-only (127.0.0.1) but a victim browser on
+// The bridge binds loopback-only by default but a victim browser on
 // the same machine could be tricked into fetching from an attacker
 // hostname that TTL-flips to 127.0.0.1. Reject any request whose Host
 // header doesn't resolve to a loopback alias.
 // See GHSA-ppp5-vxwm-4cf7.
+//
+// In container/Docker mode the bridge listens on a private network
+// rather than loopback (the consumer is a sibling container, not a
+// browser on the same host), so the operator can extend the allow-list
+// via BRIDGE_ALLOWED_HOSTS=host1,host2 or disable the check entirely
+// with BRIDGE_DISABLE_HOST_CHECK=1.
 const _ACCEPTED_HOST_VALUES = new Set([
   'localhost',
   '127.0.0.1',
   '[::1]',
   '::1',
+  ...(process.env.BRIDGE_ALLOWED_HOSTS || '')
+    .split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
 ]);
+const _SKIP_HOST_CHECK = process.env.BRIDGE_DISABLE_HOST_CHECK === '1';
 
 app.use((req, res, next) => {
+  if (_SKIP_HOST_CHECK) return next();
   const raw = (req.headers.host || '').trim();
   if (!raw) {
     return res.status(400).json({ error: 'Missing Host header' });
@@ -595,8 +605,11 @@ if (PAIR_ONLY) {
   console.log();
   startSocket();
 } else {
-  app.listen(PORT, '127.0.0.1', () => {
-    console.log(`🌉 WhatsApp bridge listening on port ${PORT} (mode: ${WHATSAPP_MODE})`);
+  // Bind address — defaults to loopback (subprocess mode); set to
+  // 0.0.0.0 in container/multi-host mode via BRIDGE_BIND_HOST.
+  const BIND_HOST = process.env.BRIDGE_BIND_HOST || '127.0.0.1';
+  app.listen(PORT, BIND_HOST, () => {
+    console.log(`🌉 WhatsApp bridge listening on ${BIND_HOST}:${PORT} (mode: ${WHATSAPP_MODE})`);
     console.log(`📁 Session stored in: ${SESSION_DIR}`);
     if (ALLOWED_USERS.size > 0) {
       console.log(`🔒 Allowed users: ${Array.from(ALLOWED_USERS).join(', ')}`);
