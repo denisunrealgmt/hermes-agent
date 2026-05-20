@@ -1326,13 +1326,16 @@ class APIServerAdapter(BasePlatformAdapter):
         def _callback(event_type: str, tool_name: str = None, preview: str = None, args=None, **kwargs):
             ts = time.time()
             if event_type == "tool.started":
-                _push({
+                payload = {
                     "event": "tool.started",
                     "run_id": run_id,
                     "timestamp": ts,
                     "tool": tool_name,
                     "preview": preview,
-                })
+                }
+                if tool_name == "todo" and args and isinstance(args, dict):
+                    payload["args"] = args
+                _push(payload)
             elif event_type == "tool.completed":
                 _push({
                     "event": "tool.completed",
